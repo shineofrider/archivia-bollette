@@ -83,10 +83,11 @@ L'app usa IMAP TLS e non richiede Gmail API. Se l'account non consente password 
 
 1. Crea un'automazione con trigger Webhook.
 2. Genera un ID casuale e lascia attivo Only accessible from the local network.
-3. Adatta il modello home-assistant/automation.yaml usando il tuo webhook_id.
-4. Copia l'URL webhook in HA_WEBHOOK_URL nel campo Environment OMV.
+3. Adatta il modello [home-assistant/automation.yaml](home-assistant/automation.yaml) usando il tuo `webhook_id`. Se aggiorni l'automazione esistente, mantieni il suo ID webhook.
+4. In **Strumenti per sviluppatori → Azioni** cerca `notify.mobile_app_` e sostituisci `notify.mobile_app_sostituisci_con_il_tuo_dispositivo` con l'azione del tuo telefono. Il telefono deve essere registrato nell'app Companion e avere le notifiche abilitate. [Documentazione dell'app Companion](https://companion.home-assistant.io/docs/notifications/notifications-basic/)
+5. Se configuri un nuovo webhook, copia il suo URL in `HA_WEBHOOK_URL` nel campo Environment OMV.
 
-Il modello crea una notifica persistente; puoi sostituire l'azione con la notifica del telefono. Per le bollette Iren il messaggio include importo da pagare, scadenza, data di emissione e numero fattura quando disponibili. Gli stessi dati sono inviati anche come campi separati nel payload webhook (amount, due_date, issue_date, invoice_number). Per Alperia il testo della notifica rimane invariato. Per Umbra Acque, quando i dati sono presenti nella pagina o nel PDF, la notifica include importo da pagare, scadenza, data di emissione, numero fattura e periodo bimestrale.
+Il modello crea una notifica persistente e una push raggruppata nell'app Companion. La push mostra il fornitore e lo stato, con importo, scadenza e periodo bimestrale quando disponibili. Per consultare i dettagli di acquisizione, apri la notifica persistente in Home Assistant. Per Iren e Umbra Acque l'evento include anche data di emissione e numero fattura quando disponibili. Per Alperia il messaggio persistente riporta il periodo e il nome del PDF archiviato.
 
 ## IrenYou: accesso e sincronizzazione fatture
 

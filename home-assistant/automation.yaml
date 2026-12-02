@@ -1,5 +1,5 @@
-# Import this automation in Home Assistant and replace the webhook_id with a
-# unique value generated in Settings > Automations & scenes > Webhook trigger.
+# Imposta il webhook_id e sostituisci notify.mobile_app_sostituisci_con_il_tuo_dispositivo
+# con l'azione del tuo telefono registrato nell'app Companion.
 - id: archivia_bollette_notification
   alias: "Archivia Bollette - Notifiche"
   description: "Riceve gli eventi di Archivia Bollette dal container OMV."
@@ -11,8 +11,52 @@
         - POST
       local_only: true
   actions:
+    - variables:
+        payload: "{{ trigger.json if trigger is defined and trigger.json is mapping else {} }}"
     - action: persistent_notification.create
       data:
-        title: "{{ trigger.json.title | default('Archivia Bollette') }}"
-        message: "{{ trigger.json.message | default('Evento ricevuto dal servizio bollette.') }}"
+        title: "{{ payload.title | default('Archivia Bollette', true) }}"
+        message: "{{ payload.message | default('Evento ricevuto dal servizio bollette.', true) }}"
         notification_id: archivia_bollette
+    - alias: "Invia la notifica all'app Companion"
+      action: notify.mobile_app_sostituisci_con_il_tuo_dispositivo
+      data:
+        title: >-
+          {%- set provider = payload.get('provider', '') | string -%}
+          {%- set status = payload.get('status') -%}
+          {%- set name = {'alperia': 'Alperia', 'iren': 'Iren', 'umbraacque': 'Umbra Acque'}.get(provider, 'Archivia Bollette') -%}
+          {%- set icon = {'alperia': '⚡', 'iren': '🔥', 'umbraacque': '💧'}.get(provider, '🧾') -%}
+          {%- if status == 'archiviata' -%}
+            {{ icon }} {{ name }} · Bolletta archiviata
+          {%- elif status == 'in_attesa' -%}
+            ⏳ {{ name }} · Bolletta in attesa
+          {%- elif status == 'errore' -%}
+            ⚠️ {{ name }} · Errore di acquisizione
+          {%- elif status == 'test' -%}
+            🧪 {{ name }} · Notifica di prova
+          {%- else -%}
+            🧾 {{ name }}
+          {%- endif -%}
+        message: >-
+          {%- set status = payload.get('status') -%}
+          {%- if status in ['archiviata', 'test'] -%}
+            {%- set lines = ['Dati di esempio.'] if status == 'test' else [] -%}
+            {%- if payload.amount | default('', true) -%}
+              {%- set lines = lines + ['💶 Da pagare: ' ~ payload.amount] -%}
+            {%- endif -%}
+            {%- if payload.due_date | default('', true) -%}
+              {%- set lines = lines + ['📅 Scadenza: ' ~ payload.due_date] -%}
+            {%- endif -%}
+            {%- if payload.billing_period_description | default('', true) -%}
+              {%- set lines = lines + ['🗓️ Periodo: ' ~ payload.billing_period_description] -%}
+            {%- endif -%}
+            {{ lines | join('\n') if lines else 'Il PDF è stato salvato nell’archivio.' }}
+          {%- elif status == 'in_attesa' -%}
+            La bolletta è disponibile. Controlla la notifica in Home Assistant per i dettagli.
+          {%- elif status == 'errore' -%}
+            Controlla la notifica in Home Assistant per i dettagli dell’errore.
+          {%- else -%}
+            Evento ricevuto dal servizio bollette.
+          {%- endif -%}
+        data:
+          group: archivia_bollette
