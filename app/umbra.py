@@ -26,6 +26,10 @@ class UmbraAcqueError(RuntimeError):
     pass
 
 
+class UmbraBillingPeriodError(UmbraAcqueError):
+    pass
+
+
 @dataclass(frozen=True)
 class UmbraInvoice:
     invoice_number: str
@@ -148,7 +152,7 @@ def _month_before(value: date) -> tuple[int, int]:
     return value.year, value.month - 1
 
 
-def _billing_months(start: date, end: date) -> list[tuple[int, int]]:
+def _billing_period_end(start: date, end: date) -> tuple[int, int]:
     # Umbra Acque shows the reading-period end date at the start of the following
     # month (e.g. 08/10 for the August-September bill). That partial end month is
     # a closing/reading date, not an additional month of competence.
@@ -156,61 +160,61 @@ def _billing_months(start: date, end: date) -> list[tuple[int, int]]:
     if end.day <= 15 and (end.year, end.month) != (start.year, start.month):
         last_year, last_month = _month_before(end)
 
-    if (last_year, last_month) < (start.year, start.month):
-        last_year, last_month = start.year, start.month
-
-    months: list[tuple[int, int]] = []
-    year, month = start.year, start.month
-    while (year, month) <= (last_year, last_month):
-        months.append((year, month))
-        if month == 12:
-            year, month = year + 1, 1
-        else:
-            month += 1
-        if len(months) > 3:
-            raise UmbraAcqueError(
-                "Il periodo di fatturazione Umbra Acque supera tre mesi; "
-                "verificare le date prima di creare il nome del PDF"
-            )
-    return months
+    month_count = (last_year - start.year) * 12 + last_month - start.month + 1
+    if month_count > 3:
+        raise UmbraBillingPeriodError(
+            "Il periodo di fatturazione Umbra Acque supera tre mesi; "
+            "verificare le date prima di creare il nome del PDF"
+        )
+    if month_count != 2:
+        raise UmbraBillingPeriodError(
+            "Il periodo di fatturazione Umbra Acque non corrisponde a due mesi di competenza"
+        )
+    return last_year, last_month
 
 
 def parse_umbra_invoice_text(text: str) -> UmbraInvoice:
     """Extract invoice metadata and the bimonthly archive name from page/PDF text."""
     normalized = re.sub(r"\s+", " ", text or "").strip()
 
-    period_match = re.search(
-        r"\bdal\s*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\s*al\s*"
-        r"(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})",
+    date_pattern = r"(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2}))(?!\d)"
+    periods = re.findall(
+        r"\bPeriodo\s+di\s+(?:riferimento|fatturazione)\s*:?\s*(?:dal\s*)?"
+        + date_pattern + r"\s*(?:al\b|[-–—])\s*" + date_pattern,
         normalized,
         flags=re.IGNORECASE,
     )
-    if not period_match:
-        raise UmbraAcqueError(
-            "Non riesco a ricavare il periodo 'dal ... al ...' dalla pagina o dal PDF Umbra Acque"
+    if not periods:
+        periods = re.findall(
+            r"\bdal\s*" + date_pattern + r"\s*al\b\s*" + date_pattern,
+            normalized,
+            flags=re.IGNORECASE,
+        )
+    if not periods:
+        raise UmbraBillingPeriodError(
+            "Non riesco a ricavare il periodo di fatturazione dalla pagina o dal PDF Umbra Acque"
         )
 
-    start = _parse_date(period_match.group(1))
-    end = _parse_date(period_match.group(2))
+    date_ranges = {(_parse_date(first), _parse_date(last)) for first, last in periods}
+    if len(date_ranges) != 1:
+        raise UmbraBillingPeriodError(
+            "Ho trovato più periodi di fatturazione diversi nella pagina o nel PDF Umbra Acque"
+        )
+    start, end = date_ranges.pop()
     if not start or not end or end < start:
-        raise UmbraAcqueError("Le date del periodo di fatturazione Umbra Acque non sono valide")
+        raise UmbraBillingPeriodError("Le date del periodo di fatturazione Umbra Acque non sono valide")
 
-    months = _billing_months(start, end)
-    month_tokens = "-".join(f"{month:02d}" for _, month in months)
+    last_year, last_month = _billing_period_end(start, end)
+    month_tokens = f"{start.month:02d}-{last_month:02d}"
     filename = f"{start.year % 100:02d}_{month_tokens}.pdf"
     period_key = f"{start.year:04d}_{month_tokens}"
 
-    if len(months) == 1:
-        period_description = f"{MONTH_NAMES[months[0][1]]} {months[0][0]}"
+    first_name = MONTH_NAMES[start.month]
+    last_name = MONTH_NAMES[last_month]
+    if start.year == last_year:
+        period_description = f"{first_name}-{last_name} {start.year}"
     else:
-        first_name = MONTH_NAMES[months[0][1]]
-        last_name = MONTH_NAMES[months[-1][1]]
-        if months[0][0] == months[-1][0]:
-            period_description = f"{first_name}-{last_name} {months[0][0]}"
-        else:
-            period_description = (
-                f"{first_name} {months[0][0]} - {last_name} {months[-1][0]}"
-            )
+        period_description = f"{first_name} {start.year} - {last_name} {last_year}"
 
     invoice_match = re.search(
         r"\bFattura\s*n\.?\s*([0-9]{8,24})",
@@ -226,7 +230,6 @@ def parse_umbra_invoice_text(text: str) -> UmbraInvoice:
     )
     amount = f"{amount_match.group(1).strip()} €" if amount_match else ""
 
-    date_pattern = r"(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})"
     due_match = re.search(
         r"(?:Scade\s+il|Data\s+di\s+scadenza)\s*:?\s*" + date_pattern,
         normalized,

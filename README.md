@@ -152,7 +152,7 @@ Esempio della schermata: dal 12/08/2026 al 08/10/2026. I mesi principali sono ag
 
     Acqua/26_08-09.pdf
 
-Il nome viene ricavato dalle date effettive lette sulla pagina o nel PDF. Se manca un intervallo valido, il sistema si ferma senza creare un nome basato sulla data dell'email.
+Il servizio cerca il «Periodo di riferimento» o il «Periodo di fatturazione» nella pagina e nel PDF. Riconosce anche il formato precedente «dal … al …» quando manca un intervallo con etichetta. Se il periodo è ambiguo o non corrisponde a due mesi di competenza, l'archiviazione resta in errore e viene ritentata secondo `UMBRA_RETRY_SECONDS`. Home Assistant riceve l'avviso al primo riscontro e quando cambia il motivo dell'errore.
 
 ### Configurazione
 
@@ -235,5 +235,7 @@ Non eliminare data/bollette.sqlite3: contiene lo storico e lo stato di elaborazi
 
 ## Test automatici del codice
 
-    pip install -r requirements.txt pytest
-    pytest -q
+In un ambiente virtuale Python 3.12:
+
+    python -m pip install -r requirements.txt pytest
+    python -m pytest -q

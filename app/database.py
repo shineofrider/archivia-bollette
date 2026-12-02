@@ -77,6 +77,14 @@ class Database:
             row = db.execute("SELECT status FROM messages WHERE message_key=?", (message_key,)).fetchone()
             return str(row["status"]) if row else None
 
+    def has_message_error(self, message_key: str, details: str) -> bool:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM messages WHERE message_key=? AND status='error' AND details=?",
+                (message_key, details[:1000]),
+            ).fetchone()
+        return row is not None
+
     def claim_test_force(self, message_key: str) -> bool:
         """Allow TEST_FORCE_REPROCESS to bypass dedup/retry checks only once per message."""
         with self.connect() as db:

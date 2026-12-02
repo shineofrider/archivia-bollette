@@ -11,6 +11,7 @@ from .notifications import HomeAssistantNotifier
 from .pdf_utils import validate_and_extract_text
 from .umbra import (
     UmbraAcqueError,
+    UmbraBillingPeriodError,
     download_umbra_invoice,
     extract_umbra_invoice_link,
     parse_umbra_invoice_text,
@@ -42,8 +43,8 @@ def _send_notification_test(notifier: HomeAssistantNotifier, provider: str = "ir
         return True
 
     sample_invoice = IrenInvoice(
-        portal_id="502614099672",
-        invoice_number="38502614099672",
+        portal_id="100000000001",
+        invoice_number="10000000000001",
         amount="28,16 €",
         issue_date="2026-11-09",
         due_date="2026-11-24",
@@ -280,7 +281,7 @@ def _process_umbra_acque(
         debug_screenshot=bool(runtime.get("umbra_debug_screenshot")),
     )
     pdf_text = validate_and_extract_text(result.content)
-    # Prefer portal data and use the downloaded PDF as a fallback source.
+    # Look for explicitly labeled periods across the portal and the PDF.
     invoice = parse_umbra_invoice_text(result.page_text + "\n" + pdf_text)
     notification_suffix, notification_extra = invoice.notification_details()
 
@@ -580,11 +581,18 @@ def process_cycle(config: dict) -> None:
                         rule.get("display_name", provider.capitalize()),
                         item.uid,
                     )
-                    database.set_message(item.key, provider, "error", str(exc), item.message_id, item.uid)
+                    detail = str(exc)
+                    repeated_period_error = (
+                        isinstance(exc, UmbraBillingPeriodError)
+                        and database.has_message_error(item.key, detail)
+                    )
+                    database.set_message(item.key, provider, "error", detail, item.message_id, item.uid)
+                    if repeated_period_error:
+                        continue
                     display_name = str(rule.get("display_name", provider.capitalize()))
                     notifier.send(
                         f"Problema acquisizione bolletta {display_name}",
-                        str(exc),
+                        detail,
                         provider=provider,
                         status="errore",
                     )
