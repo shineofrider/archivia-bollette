@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from .alperia import AlperiaInvoice, parse_alperia_invoice_text
 from .archive import PdfArchiver
 from .database import Database
 from .iren import IrenInvoice, sync_iren_invoices
@@ -49,7 +50,7 @@ def _send_notification_test(notifier: HomeAssistantNotifier, provider: str = "ir
         issue_date="2026-11-09",
         due_date="2026-11-24",
     )
-    details, extra = _iren_notification_details(sample_invoice)
+    details, extra = _invoice_notification_details(sample_invoice)
     message = (
         "NOTIFICA DI PROVA — nessuna bolletta è stata scaricata o archiviata.\n"
         + details
@@ -109,8 +110,8 @@ def _format_notification_date(value: str) -> str:
         return value
 
 
-def _iren_notification_details(invoice) -> tuple[str, dict[str, str]]:
-    """Build a human-readable HA message and structured fields for an Iren bill."""
+def _invoice_notification_details(invoice: IrenInvoice | AlperiaInvoice) -> tuple[str, dict[str, str]]:
+    """Build the persistent HA message and matching webhook fields."""
     lines: list[str] = []
     extra: dict[str, str] = {}
 
@@ -129,8 +130,12 @@ def _iren_notification_details(invoice) -> tuple[str, dict[str, str]]:
         lines.append(f"Numero fattura: {invoice.invoice_number}")
         extra["invoice_number"] = invoice.invoice_number
 
-    if invoice.portal_id:
+    if isinstance(invoice, IrenInvoice) and invoice.portal_id:
         extra["portal_invoice_id"] = invoice.portal_id
+    if isinstance(invoice, AlperiaInvoice) and invoice.period_key:
+        lines.append(f"Periodo di fatturazione: {invoice.period_description}")
+        extra["billing_period"] = invoice.period_key
+        extra["billing_period_description"] = invoice.period_description
 
     return "\n".join(lines), extra
 
@@ -160,6 +165,9 @@ def _archive_pdf(
     if result.duplicate:
         log.info("Documento già archiviato (SHA-256 già presente): %s", result.path)
         return result.path
+    if provider == "alperia":
+        invoice = parse_alperia_invoice_text(result.extracted_text)
+        notification_suffix, notification_extra = _invoice_notification_details(invoice)
     period = period_key or f"{result.year:04d}_{result.month:02d}"
     provider_name = str(rule.get("display_name", provider.capitalize()))
     message = f"{provider_name}: bolletta {period} archiviata in {result.path.name}"
@@ -234,7 +242,7 @@ def _process_iren_portal(
         invoice = downloaded.invoice
         try:
             database.upsert_iren_invoice(invoice.as_db_dict())
-            notification_suffix, notification_extra = _iren_notification_details(invoice)
+            notification_suffix, notification_extra = _invoice_notification_details(invoice)
             saved_path = _archive_pdf(
                 downloaded.content, downloaded.filename, "iren", rule, item,
                 archiver, database, notifier,

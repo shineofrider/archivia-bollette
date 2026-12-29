@@ -10,3 +10,6 @@ tests
 data
 logs
 README.md
+.codex-attachments
+**/*.[pP][dD][fF]
+**/*.eml

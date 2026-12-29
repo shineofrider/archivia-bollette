@@ -7,7 +7,7 @@ Servizio self-hosted per acquisire le bollette di **Alperia (corrente)**, **Iren
 | Funzione | Stato |
 |---|---|
 | Controllo Gmail via IMAP/TLS, senza Gmail API | Implementato |
-| Riconoscimento e download allegati PDF Alperia | Implementato |
+| Archiviazione e lettura dei dati di fatturazione dai PDF Alperia | Implementata |
 | Archivio, deduplicazione SHA-256 e SQLite | Implementato |
 | Notifiche via webhook Home Assistant | Implementato |
 | Rilevamento email di emissione Iren | Implementato |
@@ -87,7 +87,21 @@ L'app usa IMAP TLS e non richiede Gmail API. Se l'account non consente password 
 4. In **Strumenti per sviluppatori → Azioni** cerca `notify.mobile_app_` e sostituisci `notify.mobile_app_sostituisci_con_il_tuo_dispositivo` con l'azione del tuo telefono. Il telefono deve essere registrato nell'app Companion e avere le notifiche abilitate. [Documentazione dell'app Companion](https://companion.home-assistant.io/docs/notifications/notifications-basic/)
 5. Se configuri un nuovo webhook, copia il suo URL in `HA_WEBHOOK_URL` nel campo Environment OMV.
 
-Il modello crea una notifica persistente e una push raggruppata nell'app Companion. La push mostra il fornitore e lo stato, con importo, scadenza e periodo bimestrale quando disponibili. Per consultare i dettagli di acquisizione, apri la notifica persistente in Home Assistant. Per Iren e Umbra Acque l'evento include anche data di emissione e numero fattura quando disponibili. Per Alperia il messaggio persistente riporta il periodo e il nome del PDF archiviato.
+Il modello crea una notifica persistente e una push raggruppata nell'app Companion. La push mostra il fornitore e lo stato, con importo, scadenza e periodo di fatturazione quando disponibili. La notifica persistente include anche la data di emissione e il numero fattura se rilevati.
+
+### Alperia
+
+Per ogni nuovo PDF allegato, il servizio legge il riepilogo della bolletta e invia i dati disponibili nei campi JSON già usati dall'automazione.
+
+| Dato nel PDF | Campo JSON | Esempio |
+|---|---|---|
+| Totale da pagare | `amount` | `42,30 €` |
+| Termine di pagamento | `due_date` | `24/04/2027` |
+| Data di emissione | `issue_date` | `04/04/2027` |
+| Numero della fattura elettronica | `invoice_number` | `AEL0000000123` |
+| Periodo di competenza della bolletta | `billing_period`, `billing_period_description` | `2027_03`, `marzo 2027` |
+
+Il servizio riutilizza il testo estratto da pypdf durante la validazione del PDF. L'immagine Docker installa anche fontTools per leggere i caratteri incorporati. Se un dato manca, il servizio omette il relativo campo e archivia comunque il PDF valido. Il campo `period` resta legato al nome del file, anche quando il servizio usa il mese dell'email. Un duplicato SHA-256 già presente in archivio non genera una nuova notifica.
 
 ## IrenYou: accesso e sincronizzazione fatture
 

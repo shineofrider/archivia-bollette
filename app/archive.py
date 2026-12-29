@@ -4,7 +4,7 @@ import hashlib
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .database import Database
@@ -21,6 +21,8 @@ class ArchiveResult:
     digest: str
     duplicate: bool
     period_source: str
+    # Reuse the validated text for notifications only when a file was written.
+    extracted_text: str = field(default="", repr=False, compare=False)
 
 
 class PdfArchiver:
@@ -119,7 +121,7 @@ class PdfArchiver:
                 known_path,
             )
             self._write_atomic(known_path, content)
-            return ArchiveResult(known_path, year, month, digest, False, period_source)
+            return ArchiveResult(known_path, year, month, digest, False, period_source, text)
 
         target_dir = self.archive_root / subdir
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -153,4 +155,4 @@ class PdfArchiver:
         self.database.add_document(
             digest, provider, stored_period, str(target), filename, message_key
         )
-        return ArchiveResult(target, year, month, digest, False, period_source)
+        return ArchiveResult(target, year, month, digest, False, period_source, text)
